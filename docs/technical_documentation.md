@@ -1,0 +1,374 @@
+# NewsBot 2.0 – Technical Documentation
+
+> Source for `FP_TechnicalDoc_[SubmitterName]_[GroupName]_ITAI2373.pdf`.
+> Required sections: architecture, API reference, installation guide, configuration manual.
+> Sections marked TODO are filled in as the remaining modules are finished.
+
+**Team:** Sergio Sanchez & Richard Fox · ITAI 2373 · Houston City College · December 2026
+
+---
+
+## 1. Overview
+
+NewsBot 2.0 is a news analysis system built in Python. It reads news articles and works out:
+
+- **what they're about** (category, with a confidence score and the words behind it)
+- **how they feel** (positive/negative tone and emotions, and how that changes week to week)
+- **who and what is in them** (people, organizations, places) and **how those are connected**
+- **short summaries and headlines**, **search by meaning**, related words for searches, and **added context** for an article (related stories, background on key names, how its tone compares)
+- **answers to questions in plain English** ("Show me positive tech news from this week"), with follow-ups and two-part questions
+- *(TODO)* the main topics and other languages
+
+It grows out of our midterm NewsBot, which classified BBC News articles with 95.1% accuracy.
+
+---
+
+## 2. Architecture
+
+```
+            ┌─────────────────────────────┐
+ Articles ─►│ data_processing             │  load + check data (BBC, CC-News),
+            │  data_validator, text_      │  clean text, TF-IDF features
+            │  preprocessor, feature_     │
+            │  extractor                  │
+            └──────────────┬──────────────┘
+                           ▼
+            ┌─────────────────────────────┐
+            │ analysis                    │  classifier (ensemble, multi-label)
+            │                             │  sentiment over time, unusual weeks,
+            │                             │  emotions, entities, relationships,
+            │                             │  knowledge graph, topics (TODO)
+            └──────────────┬──────────────┘
+                           ▼
+ ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+ │ language_models  │  │ multilingual     │  │ conversation     │
+ │ summaries, search│  │ detect, translate│  │ intents, queries │
+ └────────┬─────────┘  └────────┬─────────┘  └────────┬─────────┘
+          └─────────────────────┼─────────────────────┘
+                                ▼
+            ┌─────────────────────────────┐
+            │ NewsBot2System              │  runs every finished module on an
+            │ (src/newsbot_system.py)     │  article; skips unfinished ones
+            └──────────────┬──────────────┘
+                           ▼
+            ┌─────────────────────────────┐
+            │ utils: charts, evaluation,  │
+            │ export, logging             │
+            └─────────────────────────────┘
+```
+
+| Component | File | Course module | What it does | Status |
+|---|---|---|---|---|
+| Data loading and checks | `src/data_processing/data_validator.py` | 1 | Loads BBC and CC-News into the same columns; removes duplicates; data-quality report | ✅ |
+| Text cleaning | `src/data_processing/text_preprocessor.py` | 2 | Lowercase, remove links/numbers/symbols, stopwords, lemmatize | ✅ (from midterm) |
+| Features | `src/data_processing/feature_extractor.py` | 3 | TF-IDF (1–2 word phrases) + sentiment + length features | ✅ (from midterm) |
+| Classifier | `src/analysis/classifier.py` | 7 | Category, confidence, explanation, multi-label, batch | ✅ upgraded |
+| Sentiment | `src/analysis/sentiment_analyzer.py` | 6 | Tone per article, tone over time, unusual weeks, emotions | ✅ |
+| Entities and relationships | `src/analysis/ner_extractor.py` | 5, 8 | Named entities, who-did-what relationships, knowledge graph, connections | ✅ |
+| Topics | `src/analysis/topic_modeler.py` | 9 | LDA/NMF topics and trends | TODO |
+| Summaries | `src/language_models/summarizer.py` | 10 | Extractive and BART summaries (3 lengths), multi-article summary, headlines | ✅ |
+| Search | `src/language_models/embeddings.py` | 10 | Embeddings (saved to disk), search by meaning, similar articles, keyword search for comparison, query expansion | ✅ (clustering TODO, optional) |
+| Enhancement and insights | `src/language_models/generator.py` | 10–11 | Related articles, entity background, tone vs. category; plain-English findings across many articles | ✅ |
+| ROUGE | `src/utils/evaluation.py` | 10 | ROUGE-1/2/L per summary and averaged per method | ✅ |
+| Multilingual | `src/multilingual/` | 11 | Language detection, translation, comparison | TODO |
+| Conversation | `src/conversation/` | 12 | Intent classifier, question details, follow-ups, two-part questions, reply templates | ✅ |
+| Charts | `src/utils/visualization.py` | – | Confusion matrix, tone timeline (unusual weeks circled), topic trends, knowledge graph (sizes scaled to the largest entity; unlinked entities listed underneath). Each also as an interactive plotly page; `save_as` writes PNG/HTML to `data/results/` | ✅ |
+
+---
+
+## 3. Data
+
+| | BBC News | Multilingual CC-News |
+|---|---|---|
+| Source | Kaggle: BBC News Classification | Hugging Face: `intfloat/multilingual_cc_news` |
+| Size used | 1,440 articles (50 duplicates removed) | about 2,000 articles each in English, Spanish, German, Italian |
+| Labels | 5 categories | none |
+| Dates / capitalization | none / all lowercase | every article / normal |
+| Used for | training the classifier | everything over time, entities, languages |
+
+**How the CC-News sample is picked** (`load_ccnews_dataset()`):
+1. Read only the date column of each language's full data, to see which months it covers (saved to `data/processed/`).
+2. Keep the months that all four languages share, with at least 500 articles each. This also removes impossible dates (1945, 2053). Result: 16 months, June 2015 – March 2017.
+3. Take the same number of articles from each month (125 per language), reading many small chunks so the sample mixes many websites. If a month comes up short, top it up from articles already read.
+
+French was planned but dropped, because Hugging Face has no parquet copy of French CC-News.
+
+**Reference summaries for ROUGE (notebook 04).** Neither main dataset has reference summaries, so two more sets are used:
+
+| | BBC News Summary (Kaggle, pariza) | CNN/DailyMail 3.0.0, test split (Hugging Face) |
+|---|---|---|
+| Loader | `load_bbc_summary_dataset(path)` – the zip or unzipped folder | `load_cnn_dailymail(n_articles=200, max_words=800)` |
+| Size used | 2,225 articles; 200 scored (40 per category) | 200 random articles of ≤ 800 words |
+| References | extractive (copied sentences) | written by people (highlights) |
+| Favors | extractive methods | BART (fine-tuned on the training split) |
+
+The Kaggle zip holds every file twice (two nested copies), so the loader keeps one of each. Its summaries join sentences with no space ("profits.The firm"), so the loader puts the space back. BBC News Summary has real headlines and normal capitalization, so it's also the corpus for search and enhancement.
+
+---
+
+## 4. Design decisions
+
+| Decision | Why |
+|---|---|
+| **Soft-voting ensemble** of Naive Bayes, Logistic Regression and SVM | Averaging three models' probabilities lets two outvote one mistake. It ties the SVM on the test set (95.1%) and beats it on cross-validation (97.1% vs 96.6%) with less spread. |
+| **Pick the best model by cross-validation**, not the test set | The test set has only 288 articles, so one article = 0.35%. Five-fold cross-validation is a fairer comparison. |
+| **Train on BBC only, then label CC-News** | Only BBC has categories. Labelling CC-News with the trained model also shows how well it handles unfamiliar news. |
+| **Article tone = average of sentence scores** | Scoring a whole article at once with VADER pushed 73% of BBC articles past ±0.9, hiding real differences. Sentence averages give a realistic spread. The classifier keeps the original whole-text scores so its accuracy is unchanged. |
+| **Emotions scored on the title + first 5 sentences**, one sentence at a time | The emotion model was trained on short texts; scoring sentences and averaging matches how it was trained and keeps run time reasonable (~10,000 sentences for 2,000 articles). |
+| **Show the strongest emotion apart from neutral** | About half of news text is neutral, so "neutral" would win almost every article. |
+| **Unusual weeks = z-score ≥ 2**, plus the headlines behind each flag | Simple and explainable. With 62 weeks, ~3 flags are expected by chance, so each flag is checked against its headlines before calling it an event. |
+| **Rule-based relationships from the dependency parse** | Subject–verb–object rules are fast, need no training data, and each result can be traced back to its sentence. |
+| **Knowledge graph links only each article's 10 most-mentioned entities** and drops entities seen in fewer than 2 articles | Linking every pair in every article creates hundreds of thousands of weak links and an unreadable graph. |
+| **Merge a lone surname into the matching full name** | Articles say "Donald Trump" once, then "Trump". When several people share a surname (Donald, Ivanka and Eric Trump), it goes to the one mentioned at least 3× more than the next; close calls and place names are never merged. |
+| **Clean up entity names before building the graph** | The first real run showed the same place under four names ("US", "U.S", "United States", "America"), photo credits ("Brendan McDermid / Reuters") and a website's own name on every page ("Automotive World", 104 articles). Spelling variants are mapped to one name, credits and links are dropped, and a site's own name is ignored on its own pages. |
+| **English only for sentiment, emotions and relationships** | VADER, the emotion model and `en_core_web_sm` are English models. Other languages need translating first (notebook 05). |
+
+| **Load BART with `AutoModelForSeq2SeqLM` + `generate()`**, not `pipeline("summarization")` | Transformers v5 (what Colab installs) removed the summarization and translation pipelines. Loading the model directly works on v4 and v5. BART-large-CNN's own settings (4 beams, length penalty 2.0, no repeated 3-word phrases) are passed explicitly. |
+| **Extractive fallback = sum of TF-IDF word weights per sentence**, top sentences kept in original order | Needs no download or GPU, so summaries still work if BART can't load or runs out of memory. TF-IDF is fitted on the article's own sentences, so words that matter in this article score highest. |
+| **Three summary lengths** (brief 20–60, balanced 40–120, detailed 80–200 new tokens; extractive 1 / 3 / 5 sentences) | Matches the requirement for adjustable length. Very short inputs get a smaller limit so BART doesn't pad. |
+| **Input cut to 1,024 tokens** | BART's limit. News puts the main facts first, so the cut part is usually background. |
+| **ROUGE on two reference sets plus a Lead-3 baseline** | Each set favors one method (see Data). Lead-3 (first 3 sentences) is the standard news baseline, so it shows whether a method beats the simplest option. Words are stemmed before matching. |
+| **all-MiniLM-L6-v2 embeddings, normalized** | Small (90 MB) and fast; with normalized vectors, cosine similarity is a dot product. Vectors are saved to `data/processed/embeddings_<name>.npz` with a fingerprint of the model and texts, so they're reused only if nothing changed. |
+| **Skip near-copies in results** (similarity > 0.98) | BBC has duplicate articles, which would otherwise fill the top results. |
+| **Keep a plain keyword (TF-IDF) search** | It's the "before" in the comparison that shows what embeddings and query expansion add. |
+| **Query expansion from the corpus's own words** (embedding neighbors + WordNet synonyms the articles actually use) | WordNet alone suggests dictionary words the articles never use ("economy" → "thriftiness"). Nearest words in the embedding space give related news words (inflation, growth). Spelling variants (economic, economies) are skipped because they add nothing. |
+| **Entity background from our own articles, Wikipedia optional** | Article counts and main category always work offline. Wikipedia's summary API adds a description when there's internet, but describes the entity today, not in 2004–2005. |
+| **Expansion: embedding neighbors only by default; the user's words weigh 2×; skip variants of already-added words** | First run: WordNet added the wrong sense ("film" → "shoot", "economy" → "saving"), the embedding list included near-duplicates (movie/movies, voters/voter), and expansion lowered the share of results in the right category (film: 1.0 → 0.7 for keyword search). |
+| **Entity names in enhancement: drop titles, match a lone first/last name to the article's full name, look up only multi-word person names on Wikipedia, and keep a Wikipedia summary only if it's close in meaning to the article (≥ 0.25)** | First run: "Fox" (Liam Fox) got the Wikipedia page for the animal, and "Sandra" and "Mrs Howard" were counted apart from "Sandra Howard". |
+| **Headline = first complete sentence of a short BART summary** | First run: cutting BART at 20 tokens left headlines unfinished ("…contraction in"). |
+| **Reset BART's built-in max_length/min_length** | Lengths are set with max_new_tokens/min_new_tokens; the model's own 142/56 settings made Transformers print a warning on every call. |
+| **Intent = TF-IDF + Logistic Regression on 20 example questions per intent, keyword rules when confidence < 0.40** | Fast, explainable, no download. Keyword rules rescue questions the model is unsure about. Accuracy is measured on 48 separate test questions written with different wording, so it isn't inflated by testing on training questions. |
+| **Details from keyword lists + spaCy for names** (plus the knowledge graph's names for lowercase questions) | Categories, tone words and time periods are a short, known list; names are open-ended, so spaCy finds them. "More positive than" and "how negative" are treated as measurements, not filters. |
+| **Follow-up = starts like one ("what about", "only", "now") or refers back ("them", "it") without a new subject** | A new detail replaces the old one of the same kind; everything else carries over, so "What about last month?" keeps Tech + positive and only changes the period. |
+| **Split two-part questions only where the next word starts a new request** | "Summarize tech news and compare it with business" splits; "Compare Apple and Google" doesn't. "It" in the second part refers to the first part's subject. |
+| **"Today" = a fixed date inside the data** (31 Dec 2016 in notebook 06), and nothing after it is used | The news is historical. March 2017, the real end of the data, is mostly one website's press releases. The first run showed 2017 press releases answering questions about "tech news". |
+| **Knowledge-graph names only match questions if they aren't ordinary words; acronyms must be in capitals** | First run: the graph held "Tech" and "WHO", so "tech news" required a mention of "Tech" and "who is…" looked up the World Health Organization. |
+| **Charts: matplotlib PNGs + plotly HTML pages, both saved to `data/results/`** | PNGs go in the docs and slides. Plotly could also make PNGs, but only with kaleido, which needs Chrome and is unreliable in Colab, so the PNGs come from matplotlib. The HTML pages load plotly from the internet, so each is ~15 KB, and `.gitignore` lets `data/results/*.png` and `*.html` into GitHub (other results stay local). |
+| **Tone compared within the same category** | Politics is more negative than Sport overall, so "more negative than 80% of Politics articles" means more than comparing with all news. |
+
+---
+
+## 5. Installation
+
+See [deployment_guide.md](deployment_guide.md).
+
+---
+
+## 6. Configuration
+
+All settings are in `config/settings.py`. The ones most likely to be changed:
+
+| Setting | Default | What it controls |
+|---|---|---|
+| `LOW_CONFIDENCE_THRESHOLD` | 0.70 | Below this confidence, an article is flagged for human review |
+| `TFIDF_MAX_FEATURES`, `TFIDF_NGRAM_RANGE` | 3000, (1, 2) | Size of the classifier's vocabulary; single words and two-word phrases |
+| `TEST_SIZE`, `CV_FOLDS`, `RANDOM_STATE` | 0.20, 5, 42 | Train/test split, cross-validation folds, repeatable results |
+| `SENTIMENT_POSITIVE_THRESHOLD` / `NEGATIVE` | +0.05 / −0.05 | Cutoffs for positive / neutral / negative |
+| `EMOTION_MODEL`, `EMOTION_MAX_SENTENCES` | `j-hartmann/emotion-english-distilroberta-base`, 5 | Emotion model and how many sentences per article it reads |
+| `SPACY_MODEL` | `en_core_web_sm` | spaCy model for entities and parsing |
+| `GRAPH_ENTITY_LABELS` | PERSON, ORG, GPE, LOC, FAC, EVENT, PRODUCT | Entity types used for relationships and the graph |
+| `GRAPH_MAX_ENTITIES_PER_ARTICLE`, `GRAPH_MIN_MENTIONS` | 10, 2 | Keeps the knowledge graph readable |
+| `SUPPORTED_LANGUAGES` | en, es, de, it | Languages loaded from CC-News |
+| `N_TOPICS`, `TOPIC_METHOD` | 10, "lda" | Topic model (TODO) |
+| `SUMMARIZER_MODEL`, `SUMMARIZER_MAX_INPUT_TOKENS`, `SUMMARIZER_BATCH_SIZE` | `facebook/bart-large-cnn`, 1024, 8 | Summary model, input limit, articles per GPU batch (lower it if the GPU runs out of memory) |
+| `EXTRACTIVE_SENTENCES` | brief 1, balanced 3, detailed 5 | Size of the extractive fallback summaries |
+| `EMBEDDING_MODEL`, `EMBEDDING_BATCH_SIZE` | `sentence-transformers/all-MiniLM-L6-v2`, 64 | Search model |
+| `QUERY_EXPANSION_METHOD`, `ORIGINAL_QUERY_WEIGHT` | "embedding", 2.0 | Where added search words come from; how much more the user's own words count |
+| `WIKIPEDIA_MIN_SIMILARITY` | 0.25 | A Wikipedia summary must be at least this close in meaning to the article to be shown |
+| `QUERY_EXPANSION_VOCAB_SIZE`, `DUPLICATE_SIMILARITY` | 5000, 0.98 | Words considered for query expansion; above this similarity two articles count as copies |
+| `BBC_SUMMARY_PATH`, `CNN_DM_REPO`, `CNN_DM_TEST_FILE` | `data/raw/bbc-news-summary.zip`, `abisee/cnn_dailymail`, `3.0.0/test-…parquet` | Reference-summary data |
+| `TRANSLATION_MODEL_PATTERN` | Helsinki-NLP | Translation models (TODO) |
+| `INTENT_MIN_CONFIDENCE`, `TOPIC_MIN_SIMILARITY`, `SUMMARY_MAX_ARTICLES`, `RECENT_DAYS` | 0.40, 0.30, 5, 30 | Conversation: when keyword rules decide the intent; how close an article must be to a question's topic; articles read for a summary answer; what "recent" means |
+| `NEWS_API_KEY`, `HF_TOKEN`, `NEWSBOT_LOG_LEVEL` | read from environment variables | Never stored in the repo |
+
+---
+
+## 7. API reference
+
+See [api_reference.md](api_reference.md).
+
+---
+
+## 8. Evaluation results
+
+### Classification (BBC test set, 288 articles)
+
+| Model | Test accuracy | Cross-validation (5 folds) |
+|---|---|---|
+| **Ensemble (soft voting)** – used | 95.1% | **97.1% ± 0.6** |
+| SVM (midterm best) | 95.1% | 96.6% ± 0.8 |
+| Naive Bayes | 93.1% | 96.4% ± 0.9 |
+| Logistic Regression | 93.8% | 95.7% ± 1.1 |
+
+- Sport 68/68 correct; Business 65/67; Entertainment 50/53; Politics 49/53; **Tech 42/47** (weakest – 3 called Sport, 2 Business).
+- Multi-label at a 0.3 cutoff: 7 of 288 test articles get two categories.
+
+### Classifier on unfamiliar news (2,000 English CC-News articles)
+
+| | BBC test | CC-News English |
+|---|---|---|
+| Average confidence | 83.8% | 53.8% |
+| Flagged for review (< 70%) | 15.3% | 77.7% |
+
+Many CC-News stories (lifestyle, crime, local news) don't fit BBC's 5 categories; the review flag catches them.
+
+### Sentiment, unusual weeks, emotions (English CC-News)
+
+- Average tone **+0.10** (62.6% positive, 21.1% negative, 16.4% neutral). Politics is the only negative category (−0.025).
+- **4 of 62 weeks** flagged. Two match real events (Sept 2016: New York / New Jersey bombings and the Uri attack; Feb 2016: Ankara car bombing). One looks like chance; one (March 2017) is a side effect of the data.
+- Emotions: 50.9% neutral; joy the most common emotion (11.2%). Politics has the most anger, disgust, fear and sadness.
+
+### Entities and knowledge graph
+
+- Unit-tested on known sentence patterns (active/passive, prepositions, "agreed to buy", job titles, lists).
+- **Full run, 2,000 English CC-News articles:** 5,597 entities (2,405 people, 2,051 organizations, 784 places), 21,501 links, 3,210 relationships found in 1,130 articles (57%).
+- **Most mentioned:** United States 374 articles, Donald Trump 181, India 170, United Kingdom 113, Hillary Clinton 87, China 84, Barack Obama 78. Organizations are mostly political: BJP 40, Senate 37, House 36, White House 33, United Nations 27.
+- **Relationship types:** job titles are the most common and most reliable ("president of" 75, "minister of" 55, "director of" 38, "chairman of" 31, "ceo of" 21). Plain verbs like "be" (100) and "tell" (90) are frequent but say less.
+- **Relationships confirmed in several articles:** Donald Trump → president of → United States (5), Amit Shah → president of → BJP (4), James Comey → director of → FBI (4), Paul Ryan → speaker of → House (2), David Duke → leader of → Ku Klux Klan (2).
+- **Connections:** Donald Trump – Hillary Clinton are linked directly in 48 articles (relations include win, beat, lead); Donald Trump → India → BJP takes 2 steps.
+- **Effect of the name cleanup** (second run vs first): "United States" combines 4 spellings (374 articles vs 168 for the largest one before); "Trump" merged into Donald Trump (181 vs 137); the site name "Automotive World" (104 articles) no longer appears.
+
+### Speed (approximate)
+
+| Step | Time | Runtime |
+|---|---|---|
+| Train 4 classifiers with cross-validation | ~1.5–2 min | CPU |
+| CC-News sample download (first run per session) | a few minutes | any |
+| Emotions for 2,000 articles (~10,000 sentences) | under 1 min / 5–10 min | GPU / CPU |
+| Knowledge graph, 2,000 articles | ~1.5–3 min | CPU (spaCy) |
+| BART download (first run per session) | ~1–2 min | any |
+| BART first call (loads the model) | 34 s | GPU |
+| BART, 200 articles (balanced) | 138 s (BBC) / 221 s (CNN/DM, longer articles) | T4 GPU |
+| Embeddings for 2,225 articles | 19 s (incl. model download) | T4 GPU |
+| English CC-News date scan (first run per session) | ~4 min | any |
+
+### Summaries, search and enhancement (notebook 04)
+
+**ROUGE (F1), 200 articles per dataset** – saved to `data/results/rouge_scores.csv`:
+
+| Method | BBC R-1 | BBC R-2 | BBC R-L | CNN/DM R-1 | CNN/DM R-2 | CNN/DM R-L | Avg words (BBC / CNN) |
+|---|---|---|---|---|---|---|---|
+| Lead-3 | 0.442 | 0.355 | 0.350 | 0.398 | 0.177 | 0.252 | 60 / 76 |
+| Extractive (TF-IDF) | **0.493** | **0.379** | **0.363** | 0.307 | 0.110 | 0.190 | 89 / 106 |
+| BART | 0.344 | 0.248 | 0.263 | **0.450** | **0.217** | **0.316** | 44 / 56 |
+
+- Reference summaries average 178 words (BBC sample) and 51 words (CNN/DM).
+- BBC's copied-sentence, long references favor the extractive method. CNN/DM's short, human-written highlights favor BART, which was trained on that kind of data.
+- Lead-3 is second on both sets.
+- The BART paper's CNN/DM results (R-1 44.16, R-2 21.28) and the usual Lead-3 baseline (40.4 / 17.6) are close to ours, so the pipeline checks out. The papers use a summary-level ROUGE-L, so R-L isn't comparable.
+- **By category (BBC, ROUGE-L):** Politics and Tech are hardest for every method (Lead-3 0.29 / 0.26, BART 0.22 / 0.21). Those are the longest articles.
+
+**Search examples:**
+
+| Query | Result |
+|---|---|
+| "athletes failing drug tests" | 5 of 5 relevant (scores 0.54–0.58) |
+| "video game consoles" | 5 of 5 relevant |
+| "people losing their jobs" | Semantic: all job-loss or unemployment stories. Keyword: 2 relevant, plus a tennis match and phone recycling |
+| "climate change and the environment" | top 2 relevant, the rest loosely related |
+| Articles like "Apple iPod family expands market" | all 5 are about Apple or portable music (0.58–0.71) |
+
+**Query expansion (second run, after the fixes):**
+- Added words: economy → gdp, business, industries; film → movie, cinema, screenplay; election → voting, voters, ballot; internet → web, cyber, broadband.
+- WordNet suggested saving / picture, shoot / – / net, so it's off by default.
+
+| Share of top 10 in the right category | keyword | keyword + expansion | semantic | semantic + expansion |
+|---|---|---|---|---|
+| economy (Business) | 1.0 | 1.0 | 1.0 | 1.0 |
+| election (Politics) | 1.0 | 1.0 | 1.0 | 1.0 |
+| film (Entertainment) | 1.0 | 1.0 | 0.8 | 0.9 |
+| internet (Tech) | 0.8 | 0.9 | 1.0 | 1.0 |
+
+- In the first run (no duplicate skipping, WordNet on, equal weights), film keyword search fell to 0.7.
+- With the fixes, expansion never lowers results, and semantic + expansion finds 1–2 relevant articles that lack the search word (economy, election).
+
+**Enhancement:**
+- Liam Fox and Michael Howard now get the correct Wikipedia summaries (the first run gave the animal for "Fox").
+- An iPod launch story is more positive than 94% of Tech articles.
+- Related articles are on topic (0.59–0.71).
+- Remaining error: "Mrs Howard" (Sandra) was merged into Michael Howard.
+- **Insights:** on BBC, Politics is the most negative category (33% negative). On English CC-News (2,000 articles, 21 months, 158 sources), the most negative month is January 2017, matching notebook 02.
+
+### Conversation (notebook 06)
+
+| Intent | Accuracy on 8 unseen test questions |
+|---|---|
+| compare, explain | 100% |
+| search, summarize, help | 87.5% |
+| analyze | 75% |
+| **All 48** | **89.6%** (model alone 87.5%; keyword fallback +2.1 points) |
+
+- 5-fold cross-validation on the 120 training questions is **55%**. The training questions are deliberately all different, so holding some out leaves the model with nothing similar to learn from. With so few examples, accuracy depends heavily on wording.
+- Misses: "news mentioning Microsoft please" (no search word the model knows), "summarize articles about Google" (pulled toward search by "articles about"), "what share of tech stories are positive" and "mood of this week's articles" (analyze phrased without "tone"/"sentiment"), "show me how this works" ("show me" usually means search).
+**Example conversation (notebook 06, 11 questions; "today" = 31 Dec 2016):**
+
+| Question | Understood as | Result |
+|---|---|---|
+| Show me positive tech news from this week | search · Tech, positive, week | 4 articles |
+| What about last month? | follow-up (search) · Tech, positive, last_month | 11 articles |
+| Only the negative ones | follow-up · Tech, negative, last_month | 2 articles |
+| Summarize tech news and compare it with business | 2 parts: summarize · Tech; compare · Tech vs Business | BART summary; Tech +0.17 vs Business +0.06; Business 476 articles vs Tech 241 |
+| How has the tone of politics news changed this year? | analyze · Politics, year | 276 articles, -0.04, 46% negative; flat by month |
+| Compare Donald Trump and Hillary Clinton coverage | compare · names | 70 vs 32 articles, +0.06 vs +0.04 |
+| Who is connected to Apple? | explain · Apple | 31 articles; iPhone, macOS Sierra, China, Tim Cook (CEO of) |
+| Find articles about climate change | search · topic | 13 articles by meaning (papal encyclical, Paris deal) |
+| Show me negative entertainment news from yesterday | search · Entertainment, negative, yesterday | 1 article (actually a crime report – category error) |
+
+- **Fixed after the first run:**
+  - Knowledge-graph names that are ordinary words ("Tech", "WHO") were matched as names in questions. Now they're skipped, and acronyms must match in capitals.
+  - Articles dated after "today" were included.
+- **Remaining weak points:**
+  - Predicted categories (e.g. a Delhi police raid under Tech).
+  - A summary of mixed articles covers mostly one story.
+  - Names match without regard to capitals ("apple" the fruit).
+
+TODO: results for topics and multilingual.
+
+---
+
+## 9. Testing
+
+- `pytest` from the project folder (in Colab: `!python -m pytest -q`).
+- **88 tests pass, 2 skipped** (the skipped tests switch on when topic modeling is built).
+- Tests cover data loading and cleaning, the CC-News loader, the classifier (ensemble, multi-label, batch), sentiment over time, unusual weeks, emotions (with a stand-in model so no download is needed), relationships, the knowledge graph and connections, and the full `NewsBot2System`. `tests/test_language_models.py` (26 tests) covers summaries and the BART fallback, ROUGE, the BBC News Summary loader, embeddings and their saved copy, semantic and keyword search, similar articles, query expansion, enhancement and insights – using small stand-in models, so BART and MiniLM aren't downloaded. `tests/test_conversation.py` (22 tests) and `tests/test_visualization.py` (7 tests, every chart in both versions) covers intents and their accuracy, question details, follow-ups, two-part questions, every action, empty results and errors.
+
+---
+
+## 10. Limitations and ethics
+
+**Data**
+- Only BBC has categories, so the classifier knows just 5 and was trained on UK news from 2004–2005.
+- The CC-News sample covers 16 months, enough to compare months but not long-term trends.
+- Some CC-News dates are wrong (extracted automatically from web pages), and one website can dominate a week.
+
+**Models**
+- Sentiment, emotions and relationships work in English only.
+- VADER leans positive on everyday news words; the emotion model was trained on short texts, not news, and its "surprise" scores are weak.
+- spaCy's small model sometimes mislabels entity types and only finds relationships between named entities.
+- Repeated website text can look like news: "Kamala Harris Congress" appeared as a "person" in 89 articles, most likely page menu text.
+- spaCy labels some names wrongly (Twitter, Instagram and Tamil Nadu as people). First names on their own ("Hillary") and misspellings ("Jon Bel Edwards") stay separate. A few relationships come from datelines or captions, e.g. (David Mark, president of, Abuja).
+
+**Ethics**
+- Sentiment and emotion scores describe word choice, not the truth or fairness of a story; they shouldn't be used to judge sources or people on their own.
+- The knowledge graph links people who appear in the same article, which is not evidence of any real connection between them.
+- The data comes from public news sites; no personal data is collected.
+
+**Summaries and search**
+- BART reads only the first 1,024 tokens (~750 words) and mostly copies and trims the article's sentences; when it rewrites, it can include details the article doesn't say, so summaries should be checked before being relied on.
+- Brief/balanced/detailed lengths differ less than intended (43 / 46 / 67 words on one test article).
+- Summaries across many articles read like a list unless the articles are about the same event.
+- ROUGE only measures shared words, not whether a summary is correct or readable; each reference set favors one method.
+- Generated headlines are very short summaries, not trained headlines.
+- MiniLM, VADER and the Wikipedia lookup are English-only. Wikipedia describes entities today, not when the article was written.
+- Entity background counts every article that contains the name, so a shared surname also counts other people.
+- Name clean-up can merge two people with the same surname when spaCy finds only one full name ("Mrs Howard" → Michael Howard); keeping female titles would avoid this.
+- WordNet synonyms are often the wrong sense; query expansion gains on top of semantic search are small.
+
+**Conversation**
+- Intent model trained on 120 questions; unusual wording can be misread.
+- CC-News categories are predicted by the BBC classifier and are often uncertain.
+- "This week" is relative to a fixed date in historical data; narrow questions on a 2,000-article sample often return nothing (with a suggestion).
+- Follow-ups look back only one question and understand simple references only. Names must be spelled as in the articles, and are matched without regard to capitals ("apple" the fruit counts).
+- Summaries of several unrelated articles mostly describe one of them.
+
+TODO: limitations of the remaining modules.

@@ -1,0 +1,187 @@
+# NewsBot 2.0 – API Reference
+
+> Every finished class and function, with what it returns. Full details are in each function's docstring.
+
+## `src.newsbot_system.NewsBot2System`
+
+| Method | Returns | Description |
+|---|---|---|
+| `train_classifier(df)` | dict | Trains the category classifier on a DataFrame with `title`, `content`, `category` |
+| `analyze_article(title, content)` | dict | Full analysis: classification, sentiment, entities, topics, summary, language, insights |
+| `process_query(user_query)` | str | Answers a plain-English question |
+| `batch_analysis(df)` | list | TODO |
+| `generate_insights_report(df, report_type)` | dict | TODO |
+
+## `src.data_processing.data_validator`
+
+| Function / method | Returns | Description |
+|---|---|---|
+| `load_bbc_dataset(path=settings.BBC_DATASET_PATH)` | DataFrame | BBC News CSV in the standard columns: `article_id`, `title` (first 8 words), `content`, `category`, `date` (empty), `source`, `language` |
+| `load_ccnews_dataset(languages=None, n_per_language=2000, start_date=None, end_date=None, min_articles_per_month=500, min_words=80, seed=42, use_cache=True)` | DataFrame | Dated CC-News sample in the standard columns, the same number of articles per month for every language, limited to the months all languages share. Saved in `data/processed/` |
+| `load_all_datasets(**ccnews_kwargs)` | DataFrame | BBC + CC-News together |
+| `load_bbc_summary_dataset(path=settings.BBC_SUMMARY_PATH)` | DataFrame | BBC News Summary (Kaggle zip or unzipped folder): `article_id`, `category`, `title` (real headline), `content`, `reference` (extractive summary). Duplicate copies in the zip are merged; glued sentences are fixed |
+| `load_cnn_dailymail(n_articles=200, seed=42, max_words=None)` | DataFrame | Random sample of the CNN/DailyMail 3.0.0 **test** split from Hugging Face: `article_id`, `content`, `reference` (highlights) |
+| `clean_ccnews(raw, language, min_words=80)` | DataFrame | Maps raw CC-News rows to the standard columns; drops rows with no title/date, short articles and duplicates |
+| `ccnews_month_coverage(language)` | DataFrame | Articles per month (and where to find them) in a language's full CC-News data |
+| `shared_months(languages, min_articles_per_month=500, start_date=None, end_date=None)` | list | Months every language covers with enough articles |
+| `DataValidator().remove_duplicates(df, column="content")` | (DataFrame, int) | Drops duplicate articles; returns how many were removed |
+| `DataValidator().report(df)` | dict | Rows, missing values, empty and duplicate articles, average words, whether there are dates |
+
+## `src.data_processing.text_preprocessor.TextPreprocessor`
+
+| Method | Returns | Description |
+|---|---|---|
+| `clean_text(text, keep_case=False)` | str | Removes HTML, links, emails, numbers and symbols; lowercases unless `keep_case=True` (use that before NER) |
+| `preprocess(text)` | str | Clean, split into words, drop stopwords and short words, lemmatize |
+| `preprocess_series(texts)` | list | `preprocess` for many texts |
+
+## `src.data_processing.feature_extractor.FeatureExtractor`
+
+| Method | Returns | Description |
+|---|---|---|
+| `fit_transform(processed_texts, full_texts, titles, sentiments)` | array | TF-IDF + scaled sentiment + scaled length features (fits on this data) |
+| `transform(...)` | array | Same features for new articles |
+| `feature_names()` | list | TF-IDF words followed by the 7 extra feature names |
+| `top_terms_by_category(processed_texts, categories, n_terms=10)` | dict | Highest average TF-IDF words per category |
+
+## `src.analysis.classifier.AdvancedNewsClassifier`
+
+| Method | Returns | Description |
+|---|---|---|
+| `train(titles, contents, labels, run_cv=True)` | dict | Trains NB, LR, SVM and a soft-voting ensemble of the three; keeps the best by cross-validation (by test accuracy if `run_cv=False`) |
+| `predict_with_confidence(title, content)` | dict | `category`, `confidence`, `alternatives`, `probabilities`, `needs_review` |
+| `predict_batch(titles, contents)` | DataFrame | Classifies many articles at once: `predicted_category`, `confidence`, `needs_review`, one `prob_<Category>` column per category |
+| `predict_multi_label(title, content, cutoff=0.3)` | list | Every category with probability ≥ `cutoff`, highest first; always at least one |
+| `explain_prediction(title, content, top_n=8)` | list | Words that pushed the prediction, with weights |
+| `evaluation_report()` | dict | Classification report and confusion matrix |
+| `save(path)` / `load(path)` | – / self | Save or load the trained model |
+
+## `src.analysis.sentiment_analyzer.SentimentEvolutionTracker`
+
+| Method | Returns | Description |
+|---|---|---|
+| `analyze_sentiment(text)` | dict | VADER `compound`, `pos`, `neu`, `neg`, `sentiment_label` |
+| `analyze_many(texts)` | DataFrame | One row per text |
+| `analyze_article_sentiment(text)` | dict | Tone of a whole article: average VADER score of its sentences (`compound`, `n_sentences`, `sentiment_label`) |
+| `score_articles(df)` | DataFrame | Copy of `df` with `compound` and `sentiment_label` added (title + content) |
+| `track_sentiment_over_time(df, date_col="date", freq="M", group_col=None, min_articles=5)` | DataFrame | Average tone per day/week/month (`D`/`W`/`M`), optionally per group: `period`, `n_articles`, `avg_compound`, `pct_positive`, `pct_negative`. English text only |
+| `detect_sentiment_anomalies(timeline, z_threshold=2.0, value_col="avg_compound", group_col=None)` | DataFrame | Adds `z_score`, `anomaly` and `direction` to a `track_sentiment_over_time()` result; flags periods with \|z\| ≥ 2 |
+| `anomaly_headlines(df, period_start, freq="W", n=5)` | DataFrame | The most negative and most positive articles of one period, to see what happened |
+| `analyze_emotions(text, max_sentences=5)` | dict | Emotion scores for one article (anger, disgust, fear, joy, neutral, sadness, surprise; they add up to 1), averaged over the title and first sentences, plus `dominant_emotion` and `dominant_non_neutral`. Uses `j-hartmann/emotion-english-distilroberta-base`; English only |
+| `score_emotions(df, max_sentences=5, batch_size=32)` | DataFrame | Copy of `df` with one column per emotion plus `dominant_emotion` and `dominant_non_neutral`; all sentences scored in one batched run (use a GPU) |
+
+## `src.analysis.ner_extractor.EntityRelationshipMapper`
+
+| Method | Returns | Description |
+|---|---|---|
+| `extract_entities(text)` | list | Entities with label and character positions |
+| `extract_entities_batch(texts)` | list | Faster version for many articles |
+| `extract_syntactic_features(text)` | dict | Subjects, objects, noun phrases |
+| `extract_relationships(text, labels=None)` | list | (entity, relation, entity) triples from the dependency parse: subject–verb–object ("Microsoft acquired LinkedIn" → acquire), passive "by", prepositions ("meet with"), "agreed to buy", job titles ("Apple CEO Tim Cook" → ceo of). Each dict: `source`, `source_label`, `relation`, `target`, `target_label`, `sentence` |
+| `build_knowledge_graph(texts, article_ids=None, sources=None, labels=None, max_entities_per_article=10, min_mentions=2)` | networkx.Graph | Nodes = entities (`label`, `articles`); edges = same article (`weight` = number of articles, `article_ids`) plus any `relations` found. Merges a lone surname into the matching full name ("Trump" → "Donald Trump"; if several people share it, only when one is mentioned 3× more than the next). With `sources`, ignores a website's own name on its own pages. Also sets `.relationships` (DataFrame of all triples with `article_id`) |
+| `canonical_name(text)` | str | Tidied entity name: drops "the" and "'s", maps spelling variants to one name (`settings.ENTITY_ALIASES`, e.g. "U.S." → "United States"), returns "" for photo credits and links |
+| `find_entity_connections(graph, entity1, entity2)` | dict or None | Shortest chain of links: `source`, `target`, `hops`, `path`, `steps` (`from`, `to`, `articles_together`, `relations`). Names matched ignoring case or partly; `ValueError` with suggestions if a name isn't found; `None` if not connected |
+| `top_entities(graph, n=15, label=None)` | DataFrame | Most-mentioned entities with type, number of articles and number of connections |
+
+## `src.utils.visualization`
+
+| Function | Returns | Description |
+|---|---|---|
+Every `plot_*` chart below except the confusion matrix and category bars takes **`interactive=False`** (True = a plotly figure with hover details instead of a matplotlib chart) and **`save_as=None`** (a file name without extension: saves `data/results/<name>.png`, or `.html` when interactive).
+
+| Function | Returns | Description |
+|---|---|---|
+| `save_figure(fig, name, folder=None, dpi=150)` | Path | Saves a matplotlib figure/axes as PNG or a plotly figure as HTML (plotly.js loaded from the internet, so files stay small) in `data/results/` |
+| `plot_knowledge_graph(graph, max_nodes=40, center=None, min_weight=2, interactive=False, save_as=None)` | Axes or plotly Figure | Network chart: node size = articles (relative to the largest), color = entity type, dark lines = relationships found; `center` zooms in on one entity. Draws the largest connected group and lists entities left without links underneath. Interactive: hover an entity for type and article count, or a line's midpoint for shared articles and relationships |
+| `plot_sentiment_timeline(timeline_df, group_col=None, value_col="avg_compound", interactive=False, save_as=None)` | Axes or plotly Figure | Line chart of a `track_sentiment_over_time()` result, one line per group; circles flagged periods in red if the table has an `anomaly` column. Interactive hover shows the number of articles and z-scores |
+| `plot_topic_trends(topic_trends_df, topic_labels=None, kind="area", share=True, top_n=None, interactive=False, save_as=None)` | Axes or plotly Figure | Topic weight over time. Accepts wide (one column per topic) or long (`period`, `topic`, `weight`) tables. `kind="area"` stacks topics (with `share=True`, each period scaled to 100%); `"line"` draws one line per topic. `topic_labels` names topics (dict or list); `top_n` keeps the biggest |
+| `plot_confusion_matrix(cm, labels, title)` | Axes | Heatmap of a confusion matrix |
+| `plot_category_distribution(df, column="category")` | Axes | Bar chart of articles per category |
+
+## `src.utils.evaluation` and `src.utils.export`
+
+| Function | Returns | Description |
+|---|---|---|
+| `classification_metrics(y_true, y_pred)` | dict | Accuracy, macro F1 and the per-category report |
+| `topic_diversity(topic_words)` | float | Share of unique words across topics (1.0 = no overlap) |
+| `export_json(results, name="analysis")` | str | Saves results to `data/results/<name>_<timestamp>.json`; returns the path |
+| `rouge_scores(reference, summary, detail=False)` | dict | ROUGE-1/2/L F1 (stemmed). With `detail=True`, precision, recall and F1 for each |
+| `rouge_table(references, systems)` | DataFrame | Average ROUGE per method; `systems = {"name": [summaries...]}`; adds `avg_words` |
+| `intent_accuracy(examples, intent_classifier, return_details=False)` | float (or float, DataFrame) | Share of `(question, intent)` pairs predicted correctly; details = question, expected, predicted, confidence, method, correct |
+| `topic_coherence`, `export_markdown_report` | – | TODO |
+
+## `src.language_models.summarizer.IntelligentSummarizer`
+
+| Method | Returns | Description |
+|---|---|---|
+| `IntelligentSummarizer(model_name=settings.SUMMARIZER_MODEL, use_transformer=True)` | – | BART loads on first use (~1.6 GB). `use_transformer=False` = extractive only |
+| `summarize_extractive(text, n_sentences=3)` | str | The n sentences with the highest total TF-IDF weight, in original order. No GPU or download |
+| `summarize_article(text, summary_type="balanced")` | str | BART summary: `"brief"`, `"balanced"` or `"detailed"`. Input cut to 1,024 tokens. Falls back to extractive (1 / 3 / 5 sentences) if BART can't load or fails |
+| `summarize_many(texts, summary_type="balanced", batch_size=8)` | list | Same, for many articles in GPU batches |
+| `summarize_multiple_articles(texts, focus_topic=None, summary_type="balanced")` | str | Brief summary of each article, then one summary of those. `focus_topic` keeps only articles that mention it |
+| `generate_headline(text)` | str | One-line headline (a very short BART summary; extractive fallback cut to 12 words) |
+| `assess_summary_quality(reference, summary)` | dict | ROUGE scores (same as `rouge_scores`) |
+| `last_method` | str | `"bart"` or `"extractive"` – what the last call actually used |
+
+`split_sentences(text)` (same module) splits text into sentences with NLTK, or a simple rule if NLTK data is missing.
+
+## `src.language_models.embeddings.SemanticSearchEngine`
+
+| Method | Returns | Description |
+|---|---|---|
+| `SemanticSearchEngine(model_name=settings.EMBEDDING_MODEL, model=None)` | – | MiniLM loads on first use; `model` lets tests pass a stand-in |
+| `encode_documents(texts, documents=None, cache_name=None, show_progress_bar=True)` | ndarray | One normalized 384-number vector per article. `documents` (DataFrame, same order) adds titles/categories to results. `cache_name` saves to `data/processed/embeddings_<name>.npz` and reuses it if the model and texts are unchanged |
+| `semantic_search(query, top_k=5, expand=False, skip_duplicates=True)` | list of dict | `expand=True` mixes in the added words' vector (the query counts `ORIGINAL_QUERY_WEIGHT`× as much). Closest articles: `rank`, `index` (row), `score` (cosine), `title`/`category`/`source`/`date` when present, `snippet`. Near-copies of a higher result (> 0.98) are skipped |
+| `find_similar_articles(article_index, top_k=5)` | list of dict | Articles most like row `article_index`, leaving out the article and its copies |
+| `keyword_search(query, top_k=5, expand=False)` | list of dict | Plain TF-IDF search, for comparison; only finds articles containing the words. `expand=True` adds related words at lower weight |
+| `expand_query(query, n_terms=3, method=settings.QUERY_EXPANSION_METHOD)` | str | The query plus related words: `"embedding"` (default; nearest corpus words, spelling variants of the query and of each other skipped), `"wordnet"` (synonyms the articles use) or `"both"`. Added words in `last_expansion` |
+| `cluster_similar_content(n_clusters=8)` | – | TODO (optional) |
+
+## `src.language_models.generator.ContentEnhancer`
+
+| Method | Returns | Description |
+|---|---|---|
+| `ContentEnhancer(entity_mapper=None, search_engine=None, sentiment=None, topics=None, summarizer=None, classifier=None, graph=None)` | – | Every helper is optional; parts that need a missing helper are skipped |
+| `enhance_article(text, title=None, category=None, article_index=None, n_related=3, n_entities=3, use_wikipedia=False)` | dict | Entity names: titles dropped for people, a lone first/last name counted under the article's matching full name; Wikipedia only for multi-word person names and only if the summary is close in meaning to the article (`wikipedia_note` says why one was skipped). `headline`, `summary`, `category`, `tone` (score, category average, share of its category it's more positive than), `related_articles`, `entities` (mentions, articles in the corpus, main category, `often_with` from the graph, optional `wikipedia`), and `notes` – plain-English sentences |
+| `generate_insights(df, graph=None, max_insights=12, min_month_articles=10)` | list of str | Plain-English findings: category mix, overall tone, most negative/positive category, most negative article, most common emotion, date range and most negative/positive month (months with ≥ `min_month_articles`), languages, sources, most-mentioned entities (uses whichever columns exist) |
+| `wikipedia_summary(name, sentences=2)` | str or None | First sentences of the Wikipedia page (needs internet) |
+| `detect_information_gaps(df, topic)` | – | TODO (optional) |
+
+## `src.conversation.intent_classifier.IntentClassifier`
+
+| Method | Returns | Description |
+|---|---|---|
+| `IntentClassifier(keywords=None, examples=None, nlp=None, known_names=None)` | – | `examples` default `intent_examples.TRAIN_EXAMPLES` (20 per intent); `nlp` a spaCy pipeline (loaded on first use; `False` = no spaCy); `known_names` recognised in lowercase |
+| `train(examples=None)` | self | TF-IDF (1–2 word phrases) + Logistic Regression |
+| `classify_intent(query)` | dict | `intent`, `confidence`, `method` ("model", "keywords" when confidence < `INTENT_MIN_CONFIDENCE`), `scores` per intent. Empty question → help |
+| `keyword_intent(query)` | str or None | Keyword-rule intent |
+| `extract_query_entities(query)` | dict | Any of: `category`/`categories`, `sentiment`/`sentiments`, `timeframe`/`timeframes` (today, yesterday, week, last_week, month, last_month, year, last_year, recent, "2016-11", "2016"), `names`, `topic`, `sort` (most_negative / most_positive) |
+| `set_known_names(names)` | – | Names to match case-insensitively (e.g. knowledge-graph nodes) |
+
+`intent_examples.TRAIN_EXAMPLES` / `TEST_EXAMPLES`: 120 training and 48 separate test questions.
+
+## `src.conversation.query_processor`
+
+| Method | Returns | Description |
+|---|---|---|
+| `QueryProcessor(newsbot_system=None, articles=None, search_engine=None, summarizer=None, sentiment=None, graph=None, entity_mapper=None, reference_date=None, intent_classifier=None)` | – | `articles`: DataFrame (title, content; date, source, category or predicted_category used when present; tone scored if missing). `search_engine` must be encoded on the same articles in the same order. `reference_date` = "today" (default newest article) |
+| `process_query(query)` | str | Splits, classifies, fills follow-up details, runs the action, remembers the turn, returns the reply. Two-part answers are numbered. Details per part in `last_results` |
+| `split_multi_part(query)` | list | Splits at "and" / "then" / ";" only when the next word starts a new request |
+| `select(entities)` | (DataFrame, dict) | Articles matching the details, best first (topic by meaning when a search engine is given, else keywords) |
+| `time_range(timeframe)` | (start, end, label) | Dates for a timeframe, counted back from `reference_date` |
+| `set_articles(articles, reference_date=None)` | self | Load or replace the article collection |
+
+Actions: **search** (count + top 5), **summarize** (summary of the 5 best matches), **analyze** (average tone, % positive/neutral/negative, by month or week, most positive/negative article), **compare** (2–4 categories, names, time periods or tones side by side; all categories if none named), **explain** (articles mentioning a name, main category, tone, knowledge-graph neighbours and relations, connection between two names), **help**.
+
+`ConversationContext(max_turns=10)`: `add_turn(query, intent, entities, results)`, `reset()`, `history`, `last_entities`, `last_intent`.
+
+## `src.conversation.response_generator.ResponseGenerator`
+
+| Method | Returns | Description |
+|---|---|---|
+| `generate_response(results, intent, entities)` | str | One template per action; says when nothing was found and suggests what to change |
+| `help_message()` | str | Example questions |
+
+`describe(entities, results=None)`: "positive Tech articles mentioning Apple this week (…)".
+
+## TODO: TopicModeler, LanguageDetector, Translator, CrossLingualAnalyzer

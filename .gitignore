@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Secrets - never commit real keys
+.env
+config/api_keys.txt
+
+# Data: Kaggle rules don't allow sharing the BBC files (CSV, summary zip); large files stay local
+data/raw/*
+data/processed/*
+data/models/*
+data/results/*
+!data/**/.gitkeep
+# ...except charts, which the docs and slides use
+!data/results/*.png
+!data/results/*.html
+
+# OS
+.DS_Store
+Thumbs.db

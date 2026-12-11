@@ -1,0 +1,210 @@
+# 🤖 NewsBot Intelligence System 2.0
+
+**ITAI 2373 – Natural Language Processing | Final Project**
+**Team:** Sergio Sanchez & Richard Fox
+**Houston City College – December 2026**
+
+> 🚧 Work in progress. Sections marked TODO are filled in as each module is finished.
+
+📋 **Project plan and task tracker:** [NewsBot 2.0 Final Project Plan (Google Sheets)](https://docs.google.com/spreadsheets/d/1AZ5PbhTM08ntbsAhaXIsWXACejFWmXwYVjbdur8iHg0/edit?pli=1&gid=1584373405#gid=1584373405)
+
+NewsBot 2.0 builds on our [midterm NewsBot](../../ITAI2373-NewsBot-Midterm) (95.1% category accuracy on BBC News). It adds topic discovery, summaries, search by meaning, multiple languages, and a chat-style interface where you can ask questions in plain English.
+
+---
+
+## What It Does
+
+| Module | What it does | Status |
+|---|---|---|
+| **A. Content analysis** | Category with confidence and explanation, tone and emotions over time, unusual news weeks, people/companies/places and how they connect, topics | Classification ✅ (ensemble, multi-label, batch), sentiment over time ✅, emotions ✅, unusual weeks ✅, relationships + knowledge graph ✅, topics TODO |
+| **B. Language understanding** | Article summaries, search by meaning, added context and insights | Summaries ✅ (extractive + BART, 3 lengths, headlines, multi-article), ROUGE on 2 reference sets ✅, semantic search ✅, query expansion ✅, article enhancement + insights ✅ |
+| **C. Multilingual** | Detect language, translate, compare coverage across languages | TODO |
+| **D. Conversation** | Ask questions like "Show me positive tech news from this week" | Intent classifier ✅ (6 intents), question details ✅ (category, tone, time period, names, topic), follow-ups ✅, two-part questions ✅, reply templates ✅ |
+
+---
+
+## Project Structure
+
+```
+ITAI2373-NewsBot-Final/
+├── config/            settings.py (all settings), api_keys_template.txt
+├── src/
+│   ├── newsbot_system.py      NewsBot2System - connects every module
+│   ├── data_processing/       cleaning, TF-IDF features, data checks
+│   ├── analysis/              classifier, sentiment, NER, topic modeling
+│   ├── language_models/       summaries, embeddings/search, content enhancement
+│   ├── multilingual/          language detection, translation, cross-language analysis
+│   ├── conversation/          intents, query handling, responses
+│   └── utils/                 logging, charts (PNG + interactive HTML), evaluation, export
+├── notebooks/         01–07, one per part of the system
+├── tests/             pytest unit and integration tests
+├── data/              raw / processed / models / results (charts: results/*.png, *.html)
+├── docs/              technical docs, user guide, API reference, deployment
+└── reports/           executive summary, technical report, slides (PDF)
+```
+
+---
+
+## Notebooks
+
+| Notebook | What it covers | Run it |
+|---|---|---|
+| [01_Data_Exploration.ipynb](notebooks/01_Data_Exploration.ipynb) | Data Exploration | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/01_Data_Exploration.ipynb) |
+| [02_Advanced_Classification.ipynb](notebooks/02_Advanced_Classification.ipynb) | Classification (ensemble, multi-label, labelling CC-News), sentiment over time, unusual weeks, emotions, entity relationships and knowledge graph. Use a **GPU runtime** (emotion model) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/02_Advanced_Classification.ipynb) |
+| [03_Topic_Modeling.ipynb](notebooks/03_Topic_Modeling.ipynb) | Topic Modeling | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/03_Topic_Modeling.ipynb) |
+| [04_Language_Models.ipynb](notebooks/04_Language_Models.ipynb) | Language Models | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/04_Language_Models.ipynb) |
+| [05_Multilingual_Analysis.ipynb](notebooks/05_Multilingual_Analysis.ipynb) | Multilingual Analysis | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/05_Multilingual_Analysis.ipynb) |
+| [06_Conversational_Interface.ipynb](notebooks/06_Conversational_Interface.ipynb) | Conversational Interface | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/06_Conversational_Interface.ipynb) |
+| [07_System_Integration.ipynb](notebooks/07_System_Integration.ipynb) | System Integration | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rfox7/Rich_Fox_-_AI-Portfolio/blob/main/Natural%20Language%20Processing/ITAI2373-NewsBot-Final/notebooks/07_System_Integration.ipynb) |
+
+In Colab, run the first cell: it clones this repo, installs everything, and asks you to pick `BBC News Train.csv` from your computer. The CC-News articles download from Hugging Face automatically the first time a notebook loads them.
+
+---
+
+## How to Run
+
+**Google Colab**
+1. Click an **Open in Colab** badge in the Notebooks table above.
+2. Run the first cell. It clones the repo, installs everything, and asks for `BBC News Train.csv` (download it from [Kaggle](https://www.kaggle.com/competitions/learn-ai-bbc/data) first).
+3. **Runtime → Run all.** Notebook 04 also asks for the [BBC News Summary zip](https://www.kaggle.com/datasets/pariza/bbc-news-summary) and needs a **T4 GPU** runtime.
+
+**Locally**
+```bash
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+pytest                      # run the tests
+jupyter notebook notebooks/
+```
+
+**Quick example**
+```python
+from src.data_processing.data_validator import load_bbc_dataset, DataValidator
+from src.newsbot_system import NewsBot2System
+
+df, _ = DataValidator().remove_duplicates(load_bbc_dataset())
+bot = NewsBot2System()
+bot.train_classifier(df)
+bot.analyze_article("Bank raises rates", "The central bank raised interest rates today...")
+```
+
+---
+
+## Datasets
+
+NewsBot uses two datasets, each for what it does best:
+
+| | BBC News | Multilingual CC-News |
+|---|---|---|
+| Source | [Kaggle: BBC News Classification](https://www.kaggle.com/competitions/learn-ai-bbc/data) | [Hugging Face: intfloat/multilingual_cc_news](https://huggingface.co/datasets/intfloat/multilingual_cc_news) |
+| Size used | 1,440 articles (after removing 50 duplicates) | 7,942 articles: English 1,968, Spanish 2,000, German 1,976, Italian 1,998 |
+| Languages | English | English, Spanish, German, Italian |
+| Labels | 5 categories: Sport 342, Business 335, Politics 266, Entertainment 263, Tech 234 | None (topic modeling finds the themes) |
+| Dates | None | Every article, June 2015 – March 2017 |
+| Text | All lowercase | Normal capitalization |
+| Used for | **Classification** | **Topics and sentiment over time, names and relationships (NER), multilingual comparison** |
+| Getting it | Download the CSV from Kaggle into `data/raw/`. Not in this repo (Kaggle rules) | Downloads automatically with `load_ccnews_dataset()` and is saved to `data/processed/` |
+
+**Why a second dataset:** BBC has no dates, is all lowercase and is English only. That blocks tracking topics or sentiment over time, finding names well, and comparing languages.
+
+**How the CC-News sample is picked** (`load_ccnews_dataset()` in `src/data_processing/data_validator.py`):
+1. It scans the dates of each language's full data. The source files are grouped by date, so a plain random sample landed on different months for each language, and some articles had impossible dates such as 1945 or 2053.
+2. It keeps only the months that **all four languages share**, which also removes the bad dates. That gives **16 months between June 2015 and March 2017**.
+3. It takes the **same number of articles from each month** (125 per language per month), so comparisons over time line up across languages.
+
+**Notes on the data**
+- A few months came up slightly short (German in September 2015 and January 2016, Italian in January 2016, English in March 2017), so three languages total a little under 2,000. Compare months using averages or percentages, not raw counts.
+- The months aren't all back to back. The longest unbroken stretch is **January 2016 to January 2017**, which is the best range for trend charts.
+- French was planned but dropped: Hugging Face has no parquet copy of French CC-News. Italian replaced it.
+- CC-News leans toward sports, finance and general news, which reflects the sites it collected, not real-world news balance.
+
+**Reference summaries (notebook 04 only).** ROUGE needs "correct" summaries to compare against, and neither main dataset has any, so notebook 04 uses two more sets. Each one favors a different method, so using both gives a fair picture:
+
+| | BBC News Summary | CNN/DailyMail (test split) |
+|---|---|---|
+| Source | [Kaggle: pariza/bbc-news-summary](https://www.kaggle.com/datasets/pariza/bbc-news-summary) | [Hugging Face: abisee/cnn_dailymail](https://huggingface.co/datasets/abisee/cnn_dailymail) (3.0.0) |
+| Size used | 2,225 articles (200 scored, 40 per category); all of them for search and enhancement | 200 random test articles of 800 words or fewer |
+| Reference summaries | **Extractive**: sentences copied from the article | **Written by people**: the bullet-point highlights |
+| Favors | Our extractive method | BART, which was fine-tuned on this dataset's training split |
+| Getting it | Download the zip from Kaggle; notebook 04 asks for it (or save it as `data/raw/bbc-news-summary.zip`) | Downloads automatically with `load_cnn_dailymail()` |
+
+BBC News Summary is the same 2004–2005 BBC collection as our classification data, but with real headlines and normal capitalization, so notebook 04 also uses it as the search corpus.
+
+---
+
+## Key Results
+
+| Area | Result |
+|---|---|
+| Classification | **Soft-voting ensemble** (new): 95.1% test accuracy, **97.1% cross-validation** (± 0.6). Midterm best, linear SVM: 95.1% test, 96.6% cross-validation (± 0.8). LR 93.8%, NB 93.1% test |
+| Multi-label | At a 0.3 cutoff, 7 of 288 test articles get two categories (e.g. a game-tax story → Business + Politics) |
+| Classifier on new news | On 2,000 English CC-News articles, average confidence drops from **83.8% (BBC) to 53.8%** and **77.7%** get flagged for review. Many CC-News stories (lifestyle, crime, local news) don't fit BBC's 5 categories, and the review flag catches them |
+| Sentiment over time | English CC-News leans slightly positive (average **+0.10**; 62.6% positive, 21.1% negative). **Politics is the only negative category** (−0.025); Tech and Sport are the most positive (+0.19). Lowest months: Feb 2016 and Dec 2016 – Jan 2017 |
+| Unusual weeks | 4 of 62 weeks flagged (\|z\| ≥ 2). **Two match real events:** the week of the New York / New Jersey bombings and the Uri attack in Kashmir (Sept 2016), and the Ankara car bombing (Feb 2016). One looks like chance; one (Mar 2017) is a data side effect (one website, one week) |
+| Emotions | Half of news text is **neutral (50.9%)**; joy is the most common emotion (11.2%). **Politics has the most anger, disgust, fear and sadness** and the least joy; Entertainment and Sport have the most joy; Tech is the most neutral (64.6%) |
+| Entities and knowledge graph | From 2,000 English CC-News articles: **5,597 entities**, 21,501 links and **3,210 relationships** in 1,130 articles. Most mentioned: United States (374 articles), Donald Trump (181), India (170), United Kingdom (113), Hillary Clinton (87). Job titles give the most reliable relationships ("president of" 75, "minister of" 55, "director of" 38), e.g. James Comey → director of → FBI. Donald Trump and Hillary Clinton are directly linked in 48 articles (win, beat, lead) |
+| Topic modeling | TODO |
+| Summarization (ROUGE-1 / 2 / L, 200 articles each) | **Each method wins on its home ground.** BBC News Summary (copied-sentence references): **extractive 0.49 / 0.38 / 0.36**, Lead-3 0.44 / 0.36 / 0.35, BART 0.34 / 0.25 / 0.26. CNN/DailyMail (human-written): **BART 0.45 / 0.22 / 0.32**, Lead-3 0.40 / 0.18 / 0.25, extractive 0.31 / 0.11 / 0.19. BART's CNN/DM scores match the published ones (44.2 / 21.3 for R-1 / R-2). BART takes ~1 s per article on a T4 GPU |
+| Semantic search | 2,225 BBC articles encoded in 19 s. "Athletes failing drug tests" and "video game consoles" find 5/5 relevant stories; "people losing their jobs" finds job-loss stories that keyword search misses (keyword search returns a tennis match and phone recycling). All 5 articles most like an iPod story are about Apple or portable music |
+| Query expansion | Related words come from the articles' own vocabulary (film → movie, cinema, screenplay; election → voting, voters, ballot). After fixing the first version (duplicate words, wrong-sense WordNet synonyms), expansion never lowered results and helped a little (e.g. internet keyword search: share of top 10 in the right category 0.8 → 0.9). The gains are small because semantic search already understands related words |
+| Article enhancement and insights | Related articles, tone vs. category (e.g. an iPod launch story is more positive than 94% of Tech articles) and correct Wikipedia background (Liam Fox, Michael Howard). Insights on English CC-News found the same low month as notebook 02 (January 2017) |
+| Multilingual | TODO |
+| Conversation | **Intent accuracy 89.6%** (43 of 48) on test questions the model never saw (TF-IDF + Logistic Regression on 120 example questions; 87.5% from the model alone, the rest from keyword rules when it's unsure). Compare and explain 100%, analyze weakest (75%). Cross-validation on the training questions is only 55%, so the score depends a lot on how questions are worded. In an 11-question example conversation, follow-ups ("What about last month?", "Only the negative ones") and a two-part question ("Summarize tech news and compare it with business") were understood correctly. Weakest link: the predicted CC-News categories (a Delhi police raid filed under Tech) |
+
+---
+
+## Team Contributions
+
+Full details: [docs/individual_contributions.md](docs/individual_contributions.md)
+
+### Richard Fox
+- Restructured the midterm notebook into the `src/` package, config, tests and notebooks
+- TODO
+
+### Sergio Sanchez
+- TODO
+
+---
+
+## Limitations and Future Work
+
+**Data**
+- The CC-News sample covers only 16 months (2015–2017), so trends show month-to-month changes, not long-term shifts.
+- BBC is the only labelled dataset, so the classifier is trained on English BBC news only and knows just 5 categories; crime, lifestyle, travel and local news get forced into one of them.
+- CC-News publication dates are extracted automatically, and some are wrong: at least two articles in the flagged weeks are dated months away from the events they describe.
+- One website can dominate a week or month of the sample (e.g. all of March 2017's English articles come from one week, mostly one site).
+
+**Models**
+- Sentiment (VADER) and emotions only work on English. Spanish, German and Italian need translating first.
+- VADER is a general-purpose word list, so everyday news words like "win" and "support" push scores positive.
+- The emotion model was trained on short texts, not news, and reads only the first 5 sentences of each article. Its "surprise" scores are weak.
+- spaCy's small English model sometimes gets the entity type wrong (it labelled Twitter, Instagram and Tamil Nadu as people, and a lone surname as an organization), and relationships are only found between named entities.
+- Repeated website text can look like news: "Kamala Harris Congress" appears as a person in 89 articles, most likely page menu text. First names on their own ("Hillary") and misspellings ("Jon Bel Edwards") stay as separate entities.
+
+- BART (`bart-large-cnn`) reads only the first 1,024 tokens (~750 words), so the end of a long article is left out of its summary. In practice it mostly copies and trims the article's own sentences; when it does rewrite, it can state things the article doesn't say.
+- Summary lengths don't separate much (brief 43, balanced 46, detailed 67 words on one test article): BART tends to stop after about three sentences.
+- A summary across many articles only works on articles about the same event; across a mixed set it reads like a list.
+- ROUGE only counts shared words. A good summary in different words scores low, and each reference set favors one method (see Datasets).
+- Generated headlines are the first sentence of a short BART summary: informative, but much longer than real headlines. The model was never trained to write headlines.
+- Search, query expansion and enhancement only work on English. The embedding model (MiniLM) is English-only, and Wikipedia background describes entities as they are today, not when the article was written.
+- Entity background counts articles that mention a name anywhere, so a common surname ("Johnson") also counts other people with that name.
+- Name clean-up can merge two people who share a surname: "Mrs Howard" (Sandra) was counted under Michael Howard. spaCy labels products such as "iPod Photo" as organizations.
+- WordNet synonyms are often the wrong sense (film → "shoot"), so query expansion uses the articles' own words by default.
+
+- The intent model learned from only 120 example questions. Unusual wording ("what share of tech stories are positive") can land on the wrong intent.
+- Categories for CC-News come from the BBC classifier, which is unsure about most of them (notebook 02), so "tech news" can include articles that aren't really tech.
+- The news is historical, so "this week" means a week inside the data (notebook 06 treats 31 Dec 2016 as "today"). With ~2,000 articles over 21 months, narrow questions ("positive tech news from yesterday") often find nothing.
+- Follow-ups only look back one question, and only understand simple references ("what about...", "them", "it").
+- Names are matched anywhere in the text, ignoring capitals, so "Apple" also counts articles about the fruit.
+- A summary of several unrelated articles mostly describes one of them.
+
+TODO: limitations of the remaining modules, future improvements.
+
+---
+
+## Tools and Acknowledgments
+
+- Midterm NewsBot (Sanchez & Fox, October 2026) and the ITAI 2373 starter materials
+- Datasets: BBC News Classification (Kaggle); Multilingual CC-News (intfloat/multilingual_cc_news on Hugging Face, built from Common Crawl news)
+- Reference summaries: BBC News Summary (Kaggle, pariza); CNN/DailyMail 3.0.0 (abisee/cnn_dailymail on Hugging Face)
+- Models and libraries: scikit-learn, NLTK (VADER sentiment, WordNet), spaCy `en_core_web_sm`, Hugging Face `j-hartmann/emotion-english-distilroberta-base`, `facebook/bart-large-cnn`, `sentence-transformers/all-MiniLM-L6-v2`, rouge-score, Wikipedia REST API, networkx, pandas, matplotlib
+- AI assistants (Claude) were used, as the course allows, to set up the project structure, move midterm code into modules, write and test several of the new features, and help debug. The full list is in [docs/individual_contributions.md](docs/individual_contributions.md). All results come from running the code.
